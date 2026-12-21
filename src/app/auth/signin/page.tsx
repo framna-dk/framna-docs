@@ -1,5 +1,5 @@
 import Image from "next/image"
-import { Box, Button, Stack, Typography } from "@mui/material"
+import { Box, Button, Stack, TextField, Typography } from "@mui/material"
 import { signIn } from "@/composition"
 import { env } from "@/common"
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
@@ -12,12 +12,12 @@ const HELP_URL = env.get("FRAMNA_DOCS_HELP_URL")
 
 // Force page to be rendered dynamically to ensure we read the correct values for the environment variables.
 export const dynamic = "force-dynamic"
- 
+
 export default async function Page() {
   return (
     <Box display="flex" height="100vh">
       <InfoColumn/>
-      <SignInColumn/>
+      <SignInColumn isMockMode={process.env.USE_GITHUB_MOCK === "true"}/>
     </Box>
   )
 }
@@ -36,7 +36,7 @@ const InfoColumn = () => {
   )
 }
 
-const SignInColumn = () => {
+const SignInColumn = ({ isMockMode }: { isMockMode: boolean }) => {
   const title = `Get started with ${SITE_NAME}`
   return (
     <Box
@@ -74,37 +74,59 @@ const SignInColumn = () => {
           }}>
             {title}
           </Typography>
-          <SignInWithGitHub />
+          {isMockMode
+            ? (
+              <form
+                action={async (formData: FormData) => {
+                  "use server"
+                  const username = (formData.get("username") as string) || "mock-user"
+                  await signIn("credentials", { username, redirectTo: "/" })
+                }}
+              >
+                <Stack direction="column" spacing={2}>
+                  <TextField
+                    name="username"
+                    label="Username"
+                    defaultValue="mock-user"
+                    size="small"
+                    slotProps={{ htmlInput: { "aria-label": "Username" } }}
+                  />
+                  <Button variant="outlined" type="submit">
+                    <Typography variant="h6" sx={{ display: "flex", padding: 1 }}>
+                      Sign in (mock)
+                    </Typography>
+                  </Button>
+                </Stack>
+              </form>
+            )
+            : (
+              <form
+                action={async () => {
+                  "use server"
+                  await signIn("github", { redirectTo: "/" })
+                }}
+              >
+                <Button variant="outlined" type="submit">
+                  <Stack direction="row" alignItems="center" spacing={1} padding={1}>
+                    <FontAwesomeIcon icon={faGithub} size="2xl" />
+                    <Typography variant="h6" sx={{ display: "flex" }}>
+                      Sign in with GitHub
+                    </Typography>
+                  </Stack>
+                </Button>
+              </form>
+            )
+          }
         </Stack>
       </Box>
       {HELP_URL && (
         <Box sx={{ marginBottom: 2 }}>
-          <MessageLinkFooter 
+          <MessageLinkFooter
             url={HELP_URL}
             content={`Learn more about ${SITE_NAME}`}
           />
         </Box>
-      )}  
+      )}
     </Box>
-  )
-}
-
-const SignInWithGitHub = () => {
-  return (
-    <form
-      action={async () => {
-        "use server"
-          await signIn("github", { redirectTo: "/" })
-      }}
-    >
-      <Button variant="outlined" type="submit">
-        <Stack direction="row" alignItems="center" spacing={1} padding={1}>
-          <FontAwesomeIcon icon={faGithub} size="2xl" />
-            <Typography variant="h6" sx={{ display: "flex" }}>
-              Sign in with GitHub
-            </Typography>
-        </Stack>
-      </Button>
-    </form>
   )
 }

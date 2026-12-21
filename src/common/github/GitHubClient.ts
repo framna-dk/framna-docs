@@ -29,6 +29,7 @@ type InstallationAuthenticator = (installationId: number) => Promise<{token: str
 export default class GitHubClient implements IGitHubClient {
   private readonly oauthTokenDataSource: IGitHubOAuthTokenDataSource
   private readonly installationAuthenticator: InstallationAuthenticator
+  private readonly baseUrl: string | undefined
 
   constructor(config: {
     appId: string
@@ -36,30 +37,41 @@ export default class GitHubClient implements IGitHubClient {
     clientSecret: string
     privateKey: string
     oauthTokenDataSource: IGitHubOAuthTokenDataSource
+    baseUrl?: string
+    installationAuthenticator?: InstallationAuthenticator
   }) {
     this.oauthTokenDataSource = config.oauthTokenDataSource
-    const appAuth = createAppAuth({
-      appId: config.appId,
-      clientId: config.clientId,
-      clientSecret: config.clientSecret,
-      privateKey: config.privateKey
-    })
-    this.installationAuthenticator = async (installationId: number) => {
-      return await appAuth({ type: "installation", installationId })
+    this.baseUrl = config.baseUrl
+    if (config.installationAuthenticator) {
+      this.installationAuthenticator = config.installationAuthenticator
+    } else {
+      const appAuth = createAppAuth({
+        appId: config.appId,
+        clientId: config.clientId,
+        clientSecret: config.clientSecret,
+        privateKey: config.privateKey
+      })
+      this.installationAuthenticator = async (installationId: number) => {
+        return await appAuth({ type: "installation", installationId })
+      }
     }
+  }
+
+  private makeOctokit(token: string): Octokit {
+    return new Octokit({ auth: token, ...(this.baseUrl ? { baseUrl: this.baseUrl } : {}) })
   }
 
   async graphql(request: GraphQLQueryRequest): Promise<GraphQlQueryResponse> {
     const token = request.appInstallationId !== undefined
       ? (await this.installationAuthenticator(request.appInstallationId)).token
       : (await this.oauthTokenDataSource.getOAuthToken()).accessToken
-    const octokit = new Octokit({ auth: token })
+    const octokit = this.makeOctokit(token)
     return await octokit.graphql(request.query, request.variables)
   }
 
   async getRepositoryContent(request: GetRepositoryContentRequest): Promise<RepositoryContent> {
     const oauthToken = await this.oauthTokenDataSource.getOAuthToken()
-    const octokit = new Octokit({ auth: oauthToken.accessToken })
+    const octokit = this.makeOctokit(oauthToken.accessToken)
     const response = await octokit.rest.repos.getContent({
       owner: request.repositoryOwner,
       repo: request.repositoryName,
@@ -73,7 +85,7 @@ export default class GitHubClient implements IGitHubClient {
 
   async getPullRequestFiles(request: GetPullRequestFilesRequest): Promise<PullRequestFile[]> {
     const auth = await this.installationAuthenticator(request.appInstallationId)
-    const octokit = new Octokit({ auth: auth.token })
+    const octokit = this.makeOctokit(auth.token)
     const files = await octokit.paginate(octokit.rest.pulls.listFiles, {
       owner: request.repositoryOwner,
       repo: request.repositoryName,
@@ -87,7 +99,7 @@ export default class GitHubClient implements IGitHubClient {
 
   async getPullRequestComments(request: GetPullRequestCommentsRequest): Promise<PullRequestComment[]> {
     const auth = await this.installationAuthenticator(request.appInstallationId)
-    const octokit = new Octokit({ auth: auth.token })
+    const octokit = this.makeOctokit(auth.token)
     const comments = await octokit.paginate(octokit.rest.issues.listComments, {
       owner: request.repositoryOwner,
       repo: request.repositoryName,
@@ -110,7 +122,7 @@ export default class GitHubClient implements IGitHubClient {
 
   async addCommentToPullRequest(request: AddCommentToPullRequestRequest): Promise<void> {
     const auth = await this.installationAuthenticator(request.appInstallationId)
-    const octokit = new Octokit({ auth: auth.token })
+    const octokit = this.makeOctokit(auth.token)
     await octokit.rest.issues.createComment({
       owner: request.repositoryOwner,
       repo: request.repositoryName,
@@ -122,7 +134,7 @@ export default class GitHubClient implements IGitHubClient {
 
   async updatePullRequestComment(request: UpdatePullRequestCommentRequest): Promise<void> {
     const auth = await this.installationAuthenticator(request.appInstallationId)
-    const octokit = new Octokit({ auth: auth.token })
+    const octokit = this.makeOctokit(auth.token)
     await octokit.rest.issues.updateComment({
       comment_id: request.commentId,
       owner: request.repositoryOwner,
@@ -134,7 +146,7 @@ export default class GitHubClient implements IGitHubClient {
 
   async compareCommitsWithBasehead(request: CompareCommitsRequest): Promise<CompareCommitsResponse> {
     const oauthToken = await this.oauthTokenDataSource.getOAuthToken()
-    const octokit = new Octokit({ auth: oauthToken.accessToken })
+    const octokit = this.makeOctokit(oauthToken.accessToken)
     const response = await octokit.rest.repos.compareCommitsWithBasehead({
       owner: request.repositoryOwner,
       repo: request.repositoryName,
@@ -146,7 +158,7 @@ export default class GitHubClient implements IGitHubClient {
 
   async searchCode(query: string): Promise<CodeSearchResult[]> {
     const oauthToken = await this.oauthTokenDataSource.getOAuthToken()
-    const octokit = new Octokit({ auth: oauthToken.accessToken })
+    const octokit = this.makeOctokit(oauthToken.accessToken)
     return await octokit.paginate(octokit.rest.search.code, {
       q: query,
       per_page: 100,
