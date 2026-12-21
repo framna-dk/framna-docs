@@ -65,6 +65,83 @@ components:
           enum: [pending, completed, failed]
 `,
 
+  // feature/billing head (ccc333ccc333) adds a POST /payments/{id}/refund endpoint
+  "acme/payments-openapi/api.yaml@ccc333ccc333": `openapi: 3.0.3
+info:
+  title: Payments API
+  version: 2.2.0
+paths:
+  /payments:
+    post:
+      summary: Create a payment
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentRequest'
+      responses:
+        '201':
+          description: Payment created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+  /payments/{id}:
+    get:
+      summary: Get a payment
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+  /payments/{id}/refund:
+    post:
+      summary: Refund a payment
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Refunded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+components:
+  schemas:
+    PaymentRequest:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount:
+          type: integer
+        currency:
+          type: string
+    Payment:
+      type: object
+      properties:
+        id:
+          type: string
+        amount:
+          type: integer
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [pending, completed, failed, refunded]
+`,
+
   "acme/payments-openapi/webhooks.yaml": `openapi: 3.0.3
 info:
   title: Payments Webhooks
@@ -434,13 +511,24 @@ function handleGraphQL(body, res) {
     })
   }
 
-  // SpecExistence — return all specs as existing for every ref alias
+  // SpecExistence — return blob OIDs keyed by commit+path so the diff logic
+  // sees a change between the main base (aaa111) and the feature/billing head (ccc333).
   if (q.includes("SpecExistence")) {
-    // Extract all r{i}s{j} aliases from the query and return { oid: "abc" } for each
-    const aliasMatches = q.match(/r\d+s\d+/g) || []
+    const aliasMatches = q.match(/r\d+s\d+: object\(expression: "([^"]+)"\)/g) || []
     const repoData = {}
-    for (const alias of aliasMatches) {
-      repoData[alias] = { oid: "mockbloboid" }
+    for (const match of aliasMatches) {
+      const aliasName = match.match(/^(r\d+s\d+)/)[1]
+      const expr = match.match(/"([^"]+)"/)[1] // "commitOid:path"
+      const [commitOid, filePath] = expr.split(/:(.+)/)
+      // Simulate a change to api.yaml in the feature/billing branch (ccc333).
+      // All other ref+path combinations share a stable blob OID.
+      const isBillingApiChange = commitOid === "ccc333ccc333" && filePath === "api.yaml"
+      repoData[aliasName] = { oid: isBillingApiChange ? "billingapiv2blob" : "stableblob" }
+    }
+    // Fall back for aliases without inline expressions (shouldn't happen but be safe)
+    const bareAliases = q.match(/r\d+s\d+(?!:)/g) || []
+    for (const alias of bareAliases) {
+      if (!repoData[alias]) repoData[alias] = { oid: "stableblob" }
     }
     return json(res, 200, { data: { repository: repoData } })
   }
@@ -451,7 +539,8 @@ function handleGraphQL(body, res) {
 // ── HTTP server ──────────────────────────────────────────────────────────────
 
 const server = http.createServer(async (req, res) => {
-  const { pathname } = new URL(req.url, `http://localhost:${PORT}`)
+  const reqUrl = new URL(req.url, `http://localhost:${PORT}`)
+  const { pathname } = reqUrl
   console.log(`${req.method} ${pathname}`)
 
   // Health check
@@ -469,15 +558,17 @@ const server = http.createServer(async (req, res) => {
   }
 
   // Spec content served directly
-  // GET /specs/{owner}/{repo}/{...path}
+  // GET /specs/{owner}/{repo}/{...path}?ref={oid}
   if (req.method === "GET" && pathname.startsWith("/specs/")) {
     const rest = pathname.slice("/specs/".length) // owner/repo/path/to/file.yaml
     const parts = rest.split("/")
     const owner = parts[0]
     const repo = parts[1]
     const specPath = parts.slice(2).join("/")
-    const key = `${owner}/${repo}/${specPath}`
-    const content = SPECS[key]
+    const ref = reqUrl.searchParams.get("ref")
+    const baseKey = `${owner}/${repo}/${specPath}`
+    const refKey = ref ? `${baseKey}@${ref}` : null
+    const content = (refKey && SPECS[refKey]) || SPECS[baseKey]
     if (!content) {
       return json(res, 404, { message: "Not found" })
     }
@@ -485,13 +576,15 @@ const server = http.createServer(async (req, res) => {
     return res.end(content)
   }
 
-  // GET /repos/{owner}/{repo}/contents/{path}
+  // GET /repos/{owner}/{repo}/contents/{path}?ref={oid}
   const contentsMatch = pathname.match(/^\/repos\/([^/]+)\/([^/]+)\/contents\/(.+)$/)
   if (req.method === "GET" && contentsMatch) {
     const owner = contentsMatch[1]
     const repo = contentsMatch[2]
     const filePath = contentsMatch[3]
-    const downloadURL = `http://localhost:${PORT}/specs/${owner}/${repo}/${filePath}`
+    const ref = reqUrl.searchParams.get("ref")
+    const refParam = ref ? `?ref=${encodeURIComponent(ref)}` : ""
+    const downloadURL = `http://localhost:${PORT}/specs/${owner}/${repo}/${filePath}${refParam}`
     return json(res, 200, { download_url: downloadURL, type: "file", name: filePath.split("/").pop() })
   }
 

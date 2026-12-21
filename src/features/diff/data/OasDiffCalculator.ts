@@ -16,6 +16,9 @@ function isValidGitHubUrl(url: string): boolean {
             "github.com",
             "api.github.com"
         ]
+        if (process.env.USE_GITHUB_MOCK === "true") {
+            trustedDomains.push("localhost", "127.0.0.1")
+        }
         return trustedDomains.includes(parsedUrl.hostname)
     } catch {
         return false
@@ -92,8 +95,9 @@ export class OasDiffCalculator implements IOasDiffCalculator {
         // Execute oasdiff
         const diffData = (() => {
             try {
+                const oasdiffBin = process.env.OASDIFF_PATH || "oasdiff"
                 const result = execFileSync(
-                    "oasdiff",
+                    oasdiffBin,
                     ["changelog", "--format", "json", spec1.downloadURL, spec2.downloadURL],
                     { encoding: "utf8" }
                 )
