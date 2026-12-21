@@ -52,7 +52,6 @@ import {
   PullRequestCommenter
 } from "@/features/hooks/domain"
 import { RepoRestrictedGitHubClient } from "./common/github/RepoRestrictedGitHubClient"
-import MockGitHubClient from "./common/github/MockGitHubClient"
 import SessionValidity from "./features/auth/domain/session-validity/SessionValidity"
 import RsaEncryptionService from "./features/encrypt/EncryptionService"
 import RemoteConfigEncoder from "./features/projects/domain/RemoteConfigEncoder"
@@ -100,7 +99,13 @@ const logInHandler = oauthTokenRepository
   ? new LogInHandler({ oauthTokenRepository })
   : null
 
-const mockGitHubClient = isMockMode ? new MockGitHubClient() : null
+const mockOAuthDataSource = isMockMode
+  ? { getOAuthToken: async () => ({ accessToken: "mock-access-token" }) }
+  : null
+
+const gitHubApiBaseUrl = isMockMode
+  ? (env.get("GITHUB_MOCK_API_URL") ?? "http://localhost:3002")
+  : undefined
 
 export const { signIn, auth, handlers: authHandlers } = NextAuth({
   adapter: pool ? PostgresAdapter(pool) : undefined,
@@ -196,22 +201,28 @@ const oauthTokenRefresher = oauthTokenRepository
     })
   : null
 
-const gitHubClient = !isMockMode
-  ? new GitHubClient({
-      ...gitHubAppCredentials,
-      oauthTokenDataSource: oauthTokenDataSource!
-    })
-  : null
+const gitHubClient = new GitHubClient({
+  ...gitHubAppCredentials,
+  oauthTokenDataSource: isMockMode ? mockOAuthDataSource! : oauthTokenDataSource!,
+  baseUrl: gitHubApiBaseUrl,
+  installationAuthenticator: isMockMode
+    ? () => Promise.resolve({ token: "mock-installation-token" })
+    : undefined
+})
 
 // The repo restriction wraps the token-refreshing client so the restriction's own
 // configuration-file probes benefit from token refresh instead of failing on expired tokens.
 export const userGitHubClient = isMockMode
-  ? mockGitHubClient!
+  ? new RepoRestrictedGitHubClient({
+      repositoryNameSuffix: env.get("REPOSITORY_NAME_SUFFIX") || "-openapi",
+      projectConfigurationFilename: env.get("FRAMNA_DOCS_PROJECT_CONFIGURATION_FILENAME") || ".framna-docs.yml",
+      gitHubClient
+    })
   : new RepoRestrictedGitHubClient({
       repositoryNameSuffix: env.getOrThrow("REPOSITORY_NAME_SUFFIX"),
       projectConfigurationFilename: env.getOrThrow("FRAMNA_DOCS_PROJECT_CONFIGURATION_FILENAME"),
       gitHubClient: new OAuthTokenRefreshingGitHubClient({
-        gitHubClient: gitHubClient!,
+        gitHubClient,
         oauthTokenDataSource: oauthTokenDataSource!,
         oauthTokenRefresher: oauthTokenRefresher!
       })
@@ -333,7 +344,7 @@ export const gitHubHookHandler = new GitHubHookHandler({
           ? (env.get("FRAMNA_DOCS_PROJECT_CONFIGURATION_FILENAME") || ".framna-docs.yml")
           : env.getOrThrow("FRAMNA_DOCS_PROJECT_CONFIGURATION_FILENAME"),
         gitHubAppId: isMockMode ? "0" : env.getOrThrow("GITHUB_APP_ID"),
-        gitHubClient: isMockMode ? mockGitHubClient! : gitHubClient!
+        gitHubClient
       })
     })
   })
