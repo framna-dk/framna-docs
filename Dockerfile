@@ -1,10 +1,13 @@
 FROM node:26.13.0-alpine AS base
 
 FROM base AS oasdiff
-ARG OASDIFF_VERSION=2.10.0
+ARG OASDIFF_VERSION=1.46.0
+ARG OASDIFF_CHECKSUM=f426537c8798109d096d2b72e63b02bfcc1de03f3b732c215032b872f76b39c9
 RUN apk add --no-cache curl tar ca-certificates && \
-    curl -fsSL "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz" | \
-    tar -xz -C /usr/local/bin oasdiff
+    curl -fsSL "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz" -o /tmp/oasdiff.tar.gz && \
+    echo "${OASDIFF_CHECKSUM}  /tmp/oasdiff.tar.gz" | sha256sum -c && \
+    tar -xz -C /usr/local/bin -f /tmp/oasdiff.tar.gz oasdiff && \
+    rm /tmp/oasdiff.tar.gz
 
 # Install dependencies only when needed
 FROM base AS deps
