@@ -451,7 +451,7 @@ function handleGraphQL(body, res) {
 // ── HTTP server ──────────────────────────────────────────────────────────────
 
 const server = http.createServer(async (req, res) => {
-  const { pathname, searchParams } = new URL(req.url, `http://localhost:${PORT}`)
+  const { pathname } = new URL(req.url, `http://localhost:${PORT}`)
   console.log(`${req.method} ${pathname}`)
 
   // Health check
@@ -464,7 +464,7 @@ const server = http.createServer(async (req, res) => {
     let body = {}
     try {
       body = JSON.parse(await readBody(req))
-    } catch {}
+    } catch { /* ignore parse errors — treat as empty body */ }
     return handleGraphQL(body, res)
   }
 
