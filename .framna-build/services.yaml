@@ -1,7 +1,6 @@
 services:
   github-mock-api:
-    command: node /workspace/repos/framna-docs/mock-github-server/server.mjs
-    port: 3002
+    command: PORT=3002 node /workspace/repos/framna-docs/mock-github-server/server.mjs
     health: /health
     wait: 10
 
