@@ -1,4 +1,4 @@
-FROM node:26.13.0-alpine AS base
+FROM node:26.15.1-alpine AS base
 
 FROM base AS oasdiff
 ARG OASDIFF_VERSION=1.46.0
