@@ -1,8 +1,14 @@
 services:
+  github-mock-api:
+    command: node mock-github-server/server.mjs
+    health: /health
+    wait: 30
   app:
-    command: npm install && cp .env.local.example .env.local && npm run dev
+    command: npm install && ([ -f .env.local ] || cp .env.local.example .env.local) && npm run dev
     health: /api/health
     wait: 120
+    env:
+      GITHUB_MOCK_API_URL: ${services.github-mock-api.localURL}
     portal:
       title: framna-docs dev
       icon: globe

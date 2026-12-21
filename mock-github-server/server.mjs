@@ -582,6 +582,10 @@ const server = http.createServer(async (req, res) => {
     const owner = contentsMatch[1]
     const repo = contentsMatch[2]
     const filePath = contentsMatch[3]
+    const baseKey = `${owner}/${repo}/${filePath}`
+    if (!SPECS[baseKey]) {
+      return json(res, 404, { message: "Not Found" })
+    }
     const ref = reqUrl.searchParams.get("ref")
     const refParam = ref ? `?ref=${encodeURIComponent(ref)}` : ""
     const downloadURL = `http://localhost:${PORT}/specs/${owner}/${repo}/${filePath}${refParam}`
