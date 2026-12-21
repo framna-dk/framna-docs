@@ -424,6 +424,23 @@ const REPOS = {
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
+const CONFIG_FILENAMES = { configYml: ".framna-docs.yml", configYaml: ".framna-docs.yaml" }
+
+// Shared file lookup used by both the contents metadata endpoint and the
+// download endpoint, so metadata is only returned for files that can be downloaded.
+function findFile(owner, repo, filePath, ref) {
+  const baseKey = `${owner}/${repo}/${filePath}`
+  if (ref && SPECS[`${baseKey}@${ref}`]) return SPECS[`${baseKey}@${ref}`]
+  if (SPECS[baseKey]) return SPECS[baseKey]
+  const repoFixture = REPOS[`${owner}/${repo}`]
+  if (repoFixture) {
+    for (const [field, filename] of Object.entries(CONFIG_FILENAMES)) {
+      if (filePath === filename && repoFixture[field]?.text) return repoFixture[field].text
+    }
+  }
+  return null
+}
+
 function json(res, status, data) {
   const body = JSON.stringify(data)
   res.writeHead(status, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) })
@@ -566,10 +583,8 @@ const server = http.createServer(async (req, res) => {
     const repo = parts[1]
     const specPath = parts.slice(2).join("/")
     const ref = reqUrl.searchParams.get("ref")
-    const baseKey = `${owner}/${repo}/${specPath}`
-    const refKey = ref ? `${baseKey}@${ref}` : null
-    const content = (refKey && SPECS[refKey]) || SPECS[baseKey]
-    if (!content) {
+    const content = findFile(owner, repo, specPath, ref)
+    if (content === null) {
       return json(res, 404, { message: "Not found" })
     }
     res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" })
@@ -582,11 +597,10 @@ const server = http.createServer(async (req, res) => {
     const owner = contentsMatch[1]
     const repo = contentsMatch[2]
     const filePath = contentsMatch[3]
-    const baseKey = `${owner}/${repo}/${filePath}`
-    if (!SPECS[baseKey]) {
+    const ref = reqUrl.searchParams.get("ref")
+    if (findFile(owner, repo, filePath, ref) === null) {
       return json(res, 404, { message: "Not Found" })
     }
-    const ref = reqUrl.searchParams.get("ref")
     const refParam = ref ? `?ref=${encodeURIComponent(ref)}` : ""
     const downloadURL = `http://localhost:${PORT}/specs/${owner}/${repo}/${filePath}${refParam}`
     return json(res, 200, { download_url: downloadURL, type: "file", name: filePath.split("/").pop() })
