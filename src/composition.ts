@@ -1,6 +1,7 @@
 import { Pool } from "pg"
 import NextAuth from "next-auth"
 import GithubProvider from "next-auth/providers/github"
+import CredentialsProvider from "next-auth/providers/credentials"
 import PostgresAdapter from "@auth/pg-adapter"
 import RedisKeyedMutexFactory from "@/common/mutex/RedisKeyedMutexFactory"
 import RedisKeyValueStore from "@/common/key-value-store/RedisKeyValueStore"
@@ -51,6 +52,8 @@ import {
   PullRequestCommenter
 } from "@/features/hooks/domain"
 import { RepoRestrictedGitHubClient } from "./common/github/RepoRestrictedGitHubClient"
+import MockGitHubClient from "./common/github/MockGitHubClient"
+import SessionValidity from "./features/auth/domain/session-validity/SessionValidity"
 import RsaEncryptionService from "./features/encrypt/EncryptionService"
 import RemoteConfigEncoder from "./features/projects/domain/RemoteConfigEncoder"
 import { OasDiffCalculator } from "./features/diff/data/OasDiffCalculator"
@@ -59,36 +62,48 @@ import { IOasDiffCalculator } from "./features/diff/data/IOasDiffCalculator"
 import PostgresProjectDiscoveryRepository from "./features/projects/data/PostgresProjectDiscoveryRepository"
 import RegisterProject from "./features/new-project/domain/RegisterProject"
 
-const gitHubAppCredentials = {
-  appId: env.getOrThrow("GITHUB_APP_ID"),
-  clientId: env.getOrThrow("GITHUB_CLIENT_ID"),
-  clientSecret: env.getOrThrow("GITHUB_CLIENT_SECRET"),
-  privateKey: Buffer
-    .from(env.getOrThrow("GITHUB_PRIVATE_KEY_BASE_64"), "base64")
-    .toString("utf-8")
-}
+const isMockMode = process.env.USE_GITHUB_MOCK === "true"
 
-const pool = new Pool({
-  host: env.getOrThrow("POSTGRESQL_HOST"),
-  user: env.getOrThrow("POSTGRESQL_USER"),
-  password: env.get("POSTGRESQL_PASSWORD"),
-  database: env.getOrThrow("POSTGRESQL_DB"),
-  max: 20,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 2000
-})
+const gitHubAppCredentials = isMockMode
+  ? { appId: "0", clientId: "mock", clientSecret: "mock", privateKey: "" }
+  : {
+      appId: env.getOrThrow("GITHUB_APP_ID"),
+      clientId: env.getOrThrow("GITHUB_CLIENT_ID"),
+      clientSecret: env.getOrThrow("GITHUB_CLIENT_SECRET"),
+      privateKey: Buffer
+        .from(env.getOrThrow("GITHUB_PRIVATE_KEY_BASE_64"), "base64")
+        .toString("utf-8")
+    }
 
-const db = new PostgreSQLDB({ pool })
+const pool = isMockMode
+  ? null
+  : new Pool({
+      host: env.getOrThrow("POSTGRESQL_HOST"),
+      user: env.getOrThrow("POSTGRESQL_USER"),
+      password: env.get("POSTGRESQL_PASSWORD"),
+      database: env.getOrThrow("POSTGRESQL_DB"),
+      max: 20,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 2000
+    })
 
-const oauthTokenRepository = new FallbackOAuthTokenRepository({
-  primaryRepository: new OAuthTokenRepository({ db, provider: "github" }),
-  secondaryRepository: new AuthjsAccountsOAuthTokenRepository({ db, provider: "github" })
-})
+const db = pool ? new PostgreSQLDB({ pool }) : null
 
-const logInHandler = new LogInHandler({ oauthTokenRepository })
+const oauthTokenRepository = db
+  ? new FallbackOAuthTokenRepository({
+      primaryRepository: new OAuthTokenRepository({ db, provider: "github" }),
+      secondaryRepository: new AuthjsAccountsOAuthTokenRepository({ db, provider: "github" })
+    })
+  : null
+
+const logInHandler = oauthTokenRepository
+  ? new LogInHandler({ oauthTokenRepository })
+  : null
+
+const mockGitHubClient = isMockMode ? new MockGitHubClient() : null
 
 export const { signIn, auth, handlers: authHandlers } = NextAuth({
-  adapter: PostgresAdapter(pool),
+  adapter: pool ? PostgresAdapter(pool) : undefined,
   secret: env.getOrThrow("NEXTAUTH_SECRET"),
   theme: {
     logo: "/images/logo.png",
@@ -98,25 +113,52 @@ export const { signIn, auth, handlers: authHandlers } = NextAuth({
   pages: {
     signIn: "/auth/signin"
   },
-  providers: [
-    GithubProvider({
-      clientId: env.getOrThrow("GITHUB_CLIENT_ID"),
-      clientSecret: env.getOrThrow("GITHUB_CLIENT_SECRET"),
-      authorization: {
-        params: {
-          scope: "repo"
-        }
-      }
-    })
-  ],
+  providers: isMockMode
+    ? [
+        CredentialsProvider({
+          name: "Mock Login",
+          credentials: {
+            username: { label: "Username", type: "text", placeholder: "any value" }
+          },
+          authorize(credentials) {
+            const name = (credentials?.username as string) || "Mock User"
+            return { id: "mock-user-id", name, email: "mock@example.com", image: null }
+          }
+        })
+      ]
+    : [
+        GithubProvider({
+          clientId: env.getOrThrow("GITHUB_CLIENT_ID"),
+          clientSecret: env.getOrThrow("GITHUB_CLIENT_SECRET"),
+          authorization: {
+            params: {
+              scope: "repo"
+            }
+          }
+        })
+      ],
   session: {
-    strategy: "database"
+    strategy: isMockMode ? "jwt" : "database"
   },
   callbacks: {
     async signIn({ user, account }) {
+      if (isMockMode) return true
+      if (!logInHandler) return false
       return await logInHandler.handleLogIn({ user, account })
     },
-    async session({ session, user }) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    async session({ session, user, token }: any) {
+      if (isMockMode) {
+        return {
+          user: {
+            id: token?.sub || "mock-user-id",
+            email: session.user?.email || "mock@example.com",
+            name: session.user?.name || "Mock User",
+            image: session.user?.image || null
+          },
+          expires: session.expires
+        }
+      }
       // Construct a new session object conforming to DefaultSession
       // If "session" is returned it will include everything from AdapterSession,
       // which is critical as this contains the sessionToken
@@ -135,59 +177,75 @@ export const { signIn, auth, handlers: authHandlers } = NextAuth({
 
 export const session: ISession = new AuthjsSession({ auth })
 
-const oauthTokenDataSource = new OAuthTokenDataSource({
-  session,
-  repository: oauthTokenRepository
-})
+const oauthTokenDataSource = oauthTokenRepository
+  ? new OAuthTokenDataSource({ session, repository: oauthTokenRepository })
+  : null
 
-const oauthTokenRefresher = new LockingOAuthTokenRefresher({
-  mutexFactory: new SessionMutexFactory({
-    baseKey: "mutexLockingOAuthTokenRefresher",
-    mutexFactory: new RedisKeyedMutexFactory(env.getOrThrow("REDIS_URL")),
-    userIdReader: session
-  }),
-  oauthTokenRefresher: new PersistingOAuthTokenRefresher({
-    userIdReader: session,
-    oauthTokenRepository,
-    oauthTokenRefresher: new GitHubOAuthTokenRefresher(gitHubAppCredentials)
-  })
-})
+const oauthTokenRefresher = oauthTokenRepository
+  ? new LockingOAuthTokenRefresher({
+      mutexFactory: new SessionMutexFactory({
+        baseKey: "mutexLockingOAuthTokenRefresher",
+        mutexFactory: new RedisKeyedMutexFactory(env.getOrThrow("REDIS_URL")),
+        userIdReader: session
+      }),
+      oauthTokenRefresher: new PersistingOAuthTokenRefresher({
+        userIdReader: session,
+        oauthTokenRepository,
+        oauthTokenRefresher: new GitHubOAuthTokenRefresher(gitHubAppCredentials)
+      })
+    })
+  : null
 
-const gitHubClient = new GitHubClient({
-  ...gitHubAppCredentials,
-  oauthTokenDataSource
-})
+const gitHubClient = !isMockMode
+  ? new GitHubClient({
+      ...gitHubAppCredentials,
+      oauthTokenDataSource: oauthTokenDataSource!
+    })
+  : null
 
 // The repo restriction wraps the token-refreshing client so the restriction's own
 // configuration-file probes benefit from token refresh instead of failing on expired tokens.
-export const userGitHubClient = new RepoRestrictedGitHubClient({
-  repositoryNameSuffix: env.getOrThrow("REPOSITORY_NAME_SUFFIX"),
-  projectConfigurationFilename: env.getOrThrow("FRAMNA_DOCS_PROJECT_CONFIGURATION_FILENAME"),
-  gitHubClient: new OAuthTokenRefreshingGitHubClient({
-    gitHubClient,
-    oauthTokenDataSource,
-    oauthTokenRefresher
-  })
-})
+export const userGitHubClient = isMockMode
+  ? mockGitHubClient!
+  : new RepoRestrictedGitHubClient({
+      repositoryNameSuffix: env.getOrThrow("REPOSITORY_NAME_SUFFIX"),
+      projectConfigurationFilename: env.getOrThrow("FRAMNA_DOCS_PROJECT_CONFIGURATION_FILENAME"),
+      gitHubClient: new OAuthTokenRefreshingGitHubClient({
+        gitHubClient: gitHubClient!,
+        oauthTokenDataSource: oauthTokenDataSource!,
+        oauthTokenRefresher: oauthTokenRefresher!
+      })
+    })
 
-export const blockingSessionValidator = new OAuthTokenSessionValidator({
-  oauthTokenDataSource
-})
+export const blockingSessionValidator = oauthTokenDataSource
+  ? new OAuthTokenSessionValidator({ oauthTokenDataSource })
+  : // In mock mode, never block: return a no-op validator
+    { validateSession: async () => SessionValidity.VALID }
 
 const projectUserDataRepository = new KeyValueUserDataRepository({
   store: new RedisKeyValueStore(env.getOrThrow("REDIS_URL")),
   baseKey: "projects"
 })
 
+const encryptionPublicKey = isMockMode
+  ? env.get("ENCRYPTION_PUBLIC_KEY_BASE_64")
+  : env.getOrThrow("ENCRYPTION_PUBLIC_KEY_BASE_64")
+const encryptionPrivateKey = isMockMode
+  ? env.get("ENCRYPTION_PRIVATE_KEY_BASE_64")
+  : env.getOrThrow("ENCRYPTION_PRIVATE_KEY_BASE_64")
+
 export const encryptionService = new RsaEncryptionService({
-  publicKey: Buffer.from(env.getOrThrow("ENCRYPTION_PUBLIC_KEY_BASE_64"), "base64").toString("utf-8"),
-  privateKey: Buffer.from(env.getOrThrow("ENCRYPTION_PRIVATE_KEY_BASE_64"), "base64").toString("utf-8")
+  publicKey: Buffer.from(encryptionPublicKey || "", "base64").toString("utf-8"),
+  privateKey: Buffer.from(encryptionPrivateKey || "", "base64").toString("utf-8")
 })
 
 export const remoteConfigEncoder = new RemoteConfigEncoder(encryptionService)
 
 const gitHubCodeSearchDataSource = new GitHubCodeSearchDataSource(userGitHubClient)
-const discoveryRepository = new PostgresProjectDiscoveryRepository(db)
+const discoveryRepository = db ? new PostgresProjectDiscoveryRepository(db) : {
+  getRepositories: async () => [],
+  add: async () => {}
+}
 
 const gitHubProjectListDataSource = new GitHubProjectListDataSource({
   loginsDataSource: new GitHubLoginDataSource({
@@ -196,15 +254,21 @@ const gitHubProjectListDataSource = new GitHubProjectListDataSource({
   graphQlClient: userGitHubClient,
   codeSearchDataSource: gitHubCodeSearchDataSource,
   discoveryRepository,
-  repositoryNameSuffix: env.getOrThrow("REPOSITORY_NAME_SUFFIX"),
-  projectConfigurationFilename: env.getOrThrow("FRAMNA_DOCS_PROJECT_CONFIGURATION_FILENAME"),
+  repositoryNameSuffix: isMockMode
+    ? (env.get("REPOSITORY_NAME_SUFFIX") || "-openapi")
+    : env.getOrThrow("REPOSITORY_NAME_SUFFIX"),
+  projectConfigurationFilename: isMockMode
+    ? (env.get("FRAMNA_DOCS_PROJECT_CONFIGURATION_FILENAME") || ".framna-docs.yml")
+    : env.getOrThrow("FRAMNA_DOCS_PROJECT_CONFIGURATION_FILENAME"),
   hiddenRepositories: listFromCommaSeparatedString(env.get("HIDDEN_REPOSITORIES"))
 })
 
 export const registerProject = new RegisterProject({
   candidates: gitHubProjectListDataSource,
   repository: discoveryRepository,
-  repositoryNameSuffix: env.getOrThrow("REPOSITORY_NAME_SUFFIX")
+  repositoryNameSuffix: isMockMode
+    ? (env.get("REPOSITORY_NAME_SUFFIX") || "-openapi")
+    : env.getOrThrow("REPOSITORY_NAME_SUFFIX")
 })
 
 const projectListUserDataRepository = new KeyValueUserDataRepository({
@@ -226,8 +290,12 @@ export const projectListDataSource = new CachingProjectListDataSource({
 export const projectDetailsDataSource = new GitHubProjectDetailsDataSource({
   graphQlClient: userGitHubClient,
   commitComparer: userGitHubClient,
-  repositoryNameSuffix: env.getOrThrow("REPOSITORY_NAME_SUFFIX"),
-  projectConfigurationFilename: env.getOrThrow("FRAMNA_DOCS_PROJECT_CONFIGURATION_FILENAME"),
+  repositoryNameSuffix: isMockMode
+    ? (env.get("REPOSITORY_NAME_SUFFIX") || "-openapi")
+    : env.getOrThrow("REPOSITORY_NAME_SUFFIX"),
+  projectConfigurationFilename: isMockMode
+    ? (env.get("FRAMNA_DOCS_PROJECT_CONFIGURATION_FILENAME") || ".framna-docs.yml")
+    : env.getOrThrow("FRAMNA_DOCS_PROJECT_CONFIGURATION_FILENAME"),
   encryptionService: encryptionService,
   remoteConfigEncoder: remoteConfigEncoder
 })
@@ -239,8 +307,12 @@ export const logOutHandler = new ErrorIgnoringLogOutHandler(
   ])
 )
 
+const webhookSecret = isMockMode
+  ? (env.get("GITHUB_WEBHOOK_SECRET") || "mock-secret")
+  : env.getOrThrow("GITHUB_WEBHOOK_SECRET")
+
 export const gitHubHookHandler = new GitHubHookHandler({
-  secret: env.getOrThrow("GITHUB_WEBHOOK_SECRET"),
+  secret: webhookSecret,
   pullRequestEventHandler: new FilteringPullRequestEventHandler({
     filter: new RepositoryNameEventFilter({
       allowlist: listFromCommaSeparatedString(env.get("GITHUB_WEBHOK_REPOSITORY_ALLOWLIST")),
@@ -248,12 +320,20 @@ export const gitHubHookHandler = new GitHubHookHandler({
     }),
     eventHandler: new PostCommentPullRequestEventHandler({
       pullRequestCommenter: new PullRequestCommenter({
-        siteName: env.getOrThrow("FRAMNA_DOCS_TITLE"),
-        domain: env.getOrThrow("FRAMNA_DOCS_BASE_URL"),
-        repositoryNameSuffix: env.getOrThrow("REPOSITORY_NAME_SUFFIX"),
-        projectConfigurationFilename: env.getOrThrow("FRAMNA_DOCS_PROJECT_CONFIGURATION_FILENAME"),
-        gitHubAppId: env.getOrThrow("GITHUB_APP_ID"),
-        gitHubClient: gitHubClient
+        siteName: isMockMode
+          ? (env.get("FRAMNA_DOCS_TITLE") || "Local Dev")
+          : env.getOrThrow("FRAMNA_DOCS_TITLE"),
+        domain: isMockMode
+          ? (env.get("FRAMNA_DOCS_BASE_URL") || "http://localhost:3000")
+          : env.getOrThrow("FRAMNA_DOCS_BASE_URL"),
+        repositoryNameSuffix: isMockMode
+          ? (env.get("REPOSITORY_NAME_SUFFIX") || "-openapi")
+          : env.getOrThrow("REPOSITORY_NAME_SUFFIX"),
+        projectConfigurationFilename: isMockMode
+          ? (env.get("FRAMNA_DOCS_PROJECT_CONFIGURATION_FILENAME") || ".framna-docs.yml")
+          : env.getOrThrow("FRAMNA_DOCS_PROJECT_CONFIGURATION_FILENAME"),
+        gitHubAppId: isMockMode ? "0" : env.getOrThrow("GITHUB_APP_ID"),
+        gitHubClient: isMockMode ? mockGitHubClient! : gitHubClient!
       })
     })
   })

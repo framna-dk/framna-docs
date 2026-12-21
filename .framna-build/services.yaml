@@ -1,0 +1,8 @@
+services:
+  app:
+    command: npm install && cp .env.local.example .env.local && npm run dev
+    health: /api/health
+    wait: 120
+    portal:
+      title: framna-docs dev
+      icon: globe
