@@ -78,20 +78,22 @@ git clone git@github.com:shapehq/framna-docs.git
 
 ### 🔀 Git Workflow
 
-Two following long-lived branches exist:
+We use trunk-based development. `main` is the only long-lived branch, and it is always releasable.
 
-* **main**: Stable/release branch meant for deployment to the production environment.
-* **develop**: Branch meant for deployment to a staging environment.
+* Every commit on `main` is deployed to our staging environment.
+* A release is made by tagging a commit on `main` with the next version, for example `1.7.0` (no `v` prefix). Pushing the tag deploys that commit to production.
 
 **Do's 👍**
 
-- Features are branched off from `develop` and merged back in using a PR when ready. Rebase or merge `develop` in to keep the feature branch up to date. Squash merge the feature branch into `develop`.
-- `develop` is merged into `main` whenever a new release is made. Only regular merge commits are allowed in this case. You do not need to bring develop up to date with `main` before merging.
-- A hotfix is applied by branching out from `main`. The hotfix branch _must_ be merged into both `main` and `develop`.
+- Branch off from `main`, open a PR against `main` and squash merge it when it is approved and the checks pass. Rebase on `main` to keep the branch up to date.
+- Keep PRs small and short-lived. Put unfinished features behind a feature flag instead of keeping them on a long-lived branch.
+- Only tag a commit for release once it runs well on staging.
+- A hotfix is an ordinary PR against `main`, released with the next patch version.
 
 **Don'ts 🙅‍♂️**
 
-- Never squash merge `develop` into `main`.
+- Never push directly to `main`.
+- Never move or delete a release tag. Tag a new version instead.
 
 ## ❤️ The Product of a Shape Weekend
 
