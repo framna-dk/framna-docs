@@ -108,7 +108,8 @@ export default class GitHubClient implements IGitHubClient {
     })
     const result: PullRequestComment[] = []
     for await (const comment of comments) {
-      const id = comment.id
+      // Octokit types IDs as number | bigint; comment IDs fit in a safe integer.
+      const id = Number(comment.id)
       const body = comment.body
       const isFromBot = comment.user?.type == "Bot"
       let gitHubApp: { id: string } | undefined
