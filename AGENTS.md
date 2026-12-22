@@ -16,18 +16,18 @@ Guidance for AI agents (and humans) contributing to this repository.
 - Stacked pull requests are the exception: a PR that builds on another open PR targets that PR's branch and is retargeted (or auto-retargeted by GitHub) when the base PR merges.
 - Keep pull requests small and focused. Rebase on `main` instead of letting a branch live for long.
 
-## Every merge to `main` ships
+## Keep `main` releasable
 
-- Every commit on `main` is deployed to staging automatically, and releases are cut by tagging a commit on `main`. Treat `main` as always releasable.
+- Any commit on `main` may become a release, so it must always build, pass the checks and work.
 - Do not merge unfinished features in a state users can reach. Put them behind a feature flag or an environment variable that is off by default.
-- Old and new versions of the app run side by side during a deploy. Database changes must work with both: add columns and tables first, and remove them in a later release. Add schema changes to `create-tables.sql` and as a new idempotent script in `migrations/`, so they can run more than once.
+- Database changes must work with both the previous and the new version of the app: add columns and tables first, and remove them in a later release. Add schema changes to `create-tables.sql` and as a new idempotent script in `migrations/`, so they can run more than once.
 - When you add or rename an environment variable, update `.env.example` and the "Setting Environment Variables" wiki article in the same pull request.
-- Never add deployment details to this repository, its pull requests or its issues: no AWS account IDs, cloud resource names, secret references or deploy workflow details. Deployment lives in a separate private repository.
+- This is a general, self-hostable codebase. Keep it free of details about any specific installation, such as cloud accounts, hostnames, resource names or secrets.
 
 ## Releases
 
-- Releases are git tags on `main` in the form `MAJOR.MINOR.PATCH`, without a `v` prefix (for example `1.7.0`). Pushing a release tag deploys that commit to production.
-- Only tag a commit that is already running on staging. Agents must not create, move or delete release tags; a maintainer releases.
+- Releases are git tags on `main` in the form `MAJOR.MINOR.PATCH`, without a `v` prefix (for example `1.7.0`).
+- Agents must not create, move or delete release tags; a maintainer releases.
 - A hotfix is an ordinary pull request against `main`, released with the next patch version.
 
 ## Checks before opening a pull request

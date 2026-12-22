@@ -78,16 +78,12 @@ git clone git@github.com:shapehq/framna-docs.git
 
 ### 🔀 Git Workflow
 
-We use trunk-based development. `main` is the only long-lived branch, and it is always releasable.
-
-* Every commit on `main` is deployed to our staging environment.
-* A release is made by tagging a commit on `main` with the next version, for example `1.7.0` (no `v` prefix). Pushing the tag deploys that commit to production.
+We use trunk-based development. `main` is the only long-lived branch, and it is always releasable. A release is made by tagging a commit on `main` with the next version, for example `1.7.0` (no `v` prefix).
 
 **Do's 👍**
 
 - Branch off from `main`, open a PR against `main` and squash merge it when it is approved and the checks pass. Rebase on `main` to keep the branch up to date.
 - Keep PRs small and short-lived. Put unfinished features behind a feature flag instead of keeping them on a long-lived branch.
-- Only tag a commit for release once it runs well on staging.
 - A hotfix is an ordinary PR against `main`, released with the next patch version.
 
 **Don'ts 🙅‍♂️**
