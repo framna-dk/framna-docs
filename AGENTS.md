@@ -11,7 +11,7 @@ Guidance for AI agents (and humans) contributing to this repository.
 
 ## Branching and pull requests
 
-- This repository uses trunk-based development. `main` is the only long-lived branch; there is no `develop`.
+- This repository uses trunk-based development. `main` is the only long-lived branch.
 - Branch from `main` and open every pull request against `main`. Pull requests are squash-merged.
 - Stacked pull requests are the exception: a PR that builds on another open PR targets that PR's branch and is retargeted (or auto-retargeted by GitHub) when the base PR merges.
 - Keep pull requests small and focused. Rebase on `main` instead of letting a branch live for long.
