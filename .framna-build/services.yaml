@@ -6,7 +6,7 @@ services:
     command: node mock-github-server/server.mjs
     health: /health
   app:
-    command: sh .framna-build/install-oasdiff.sh && npm install --include=dev && ([ -f .env.local ] || cp .env.local.example .env.local) && NEXTAUTH_URL="$PUBLIC_URL" OASDIFF_PATH="$PWD/.framna-build/bin/oasdiff" npm run dev
+    command: sh .framna-build/install-oasdiff.sh && npm install --include=dev --no-save && ([ -f .env.local ] || cp .env.local.example .env.local) && NEXTAUTH_URL="$PUBLIC_URL" OASDIFF_PATH="$PWD/.framna-build/bin/oasdiff" npm run dev
     health: /api/health
     env:
       GITHUB_MOCK_API_URL: ${services.github-mock-api.localURL}
