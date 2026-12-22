@@ -35,3 +35,6 @@ yarn-error.log*
 next-env.d.ts
 
 .github/actions/invite-user/lib
+
+# oasdiff binary installed for the hosted dev preview
+/.framna-build/bin/
