@@ -1,0 +1,27 @@
+services:
+  redis:
+    image: redis:6.2-alpine
+    restart: always
+    ports:
+      - '127.0.0.1:6379:6379'
+    command: redis-server --save 20 1 --loglevel warning
+    volumes:
+      - redis_dev:/data
+
+  postgres:
+    image: postgres:16.8
+    restart: always
+    ports:
+      - '127.0.0.1:5432:5432'
+    environment:
+      POSTGRES_USER: dev
+      POSTGRES_PASSWORD: dev
+      POSTGRES_DB: framna_docs
+    volumes:
+      - postgres_dev:/var/lib/postgresql/data
+
+volumes:
+  redis_dev:
+    driver: local
+  postgres_dev:
+    driver: local
