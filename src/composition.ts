@@ -107,8 +107,28 @@ const gitHubApiBaseUrl = isMockMode
   ? (env.get("GITHUB_MOCK_API_URL") ?? "http://localhost:3002")
   : undefined
 
+// When the app runs inside a frame on another site (such as a hosted dev
+// preview), browsers drop SameSite=Lax cookies, so sign-in never sticks.
+// AUTH_EMBEDDED_COOKIES=true switches the auth cookies to SameSite=None and
+// Partitioned. This requires HTTPS and is meant for local development only.
+const embeddedCookieOptions = {
+  httpOnly: true,
+  sameSite: "none" as const,
+  path: "/",
+  secure: true,
+  partitioned: true
+}
+const embeddedCookies = env.get("AUTH_EMBEDDED_COOKIES") === "true"
+  ? {
+      sessionToken: { name: "__Secure-authjs.session-token", options: embeddedCookieOptions },
+      callbackUrl: { name: "__Secure-authjs.callback-url", options: embeddedCookieOptions },
+      csrfToken: { name: "__Host-authjs.csrf-token", options: embeddedCookieOptions }
+    }
+  : undefined
+
 export const { signIn, auth, handlers: authHandlers } = NextAuth({
   adapter: pool ? PostgresAdapter(pool) : undefined,
+  cookies: embeddedCookies,
   secret: env.getOrThrow("NEXTAUTH_SECRET"),
   theme: {
     logo: "/images/logo.png",

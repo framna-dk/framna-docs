@@ -1,14 +1,16 @@
 services:
+  redis:
+    command: docker compose -f docker-compose.dev.yaml up redis
+    port: 6379
   github-mock-api:
     command: node mock-github-server/server.mjs
     health: /health
-    wait: 30
   app:
-    command: npm install && ([ -f .env.local ] || cp .env.local.example .env.local) && npm run dev
+    command: sh .framna-build/install-oasdiff.sh && npm install --include=dev --no-save && ([ -f .env.local ] || cp .env.local.example .env.local) && NEXTAUTH_URL="$PUBLIC_URL" OASDIFF_PATH="$PWD/.framna-build/bin/oasdiff" npm run dev
     health: /api/health
-    wait: 120
     env:
       GITHUB_MOCK_API_URL: ${services.github-mock-api.localURL}
+      AUTH_EMBEDDED_COOKIES: "true"
     portal:
       title: framna-docs dev
       icon: globe
