@@ -2,7 +2,7 @@ version: 2
 updates:
   - package-ecosystem: "npm"
     directory: "/"
-    target-branch: "develop"
+    target-branch: "main"
     schedule:
       interval: "monthly"
     groups:
@@ -37,6 +37,6 @@ updates:
           - "@typescript-eslint/*"
   - package-ecosystem: "docker"
     directory: "/"
-    target-branch: "develop"
+    target-branch: "main"
     schedule:
       interval: "daily"
