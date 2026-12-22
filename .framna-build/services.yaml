@@ -10,6 +10,7 @@ services:
     health: /api/health
     env:
       GITHUB_MOCK_API_URL: ${services.github-mock-api.localURL}
+      AUTH_EMBEDDED_COOKIES: "true"
     portal:
       title: framna-docs dev
       icon: globe
