@@ -1,12 +1,13 @@
 services:
+  redis:
+    command: docker compose -f docker-compose.dev.yaml up redis
+    port: 6379
   github-mock-api:
     command: node mock-github-server/server.mjs
     health: /health
-    wait: 30
   app:
-    command: npm install && ([ -f .env.local ] || cp .env.local.example .env.local) && npm run dev
+    command: npm install --include=dev && ([ -f .env.local ] || cp .env.local.example .env.local) && NEXTAUTH_URL="$PUBLIC_URL" npm run dev
     health: /api/health
-    wait: 120
     env:
       GITHUB_MOCK_API_URL: ${services.github-mock-api.localURL}
     portal:
